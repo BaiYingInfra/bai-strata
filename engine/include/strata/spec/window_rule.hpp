@@ -25,6 +25,7 @@ struct WindowRuleIn {
     double spec_min_p = 0.0;     ///< --spec-min-p: stop at the first draft whose probability is below it (0: off)
     double draft_conf = 0.0;     ///< --draft-conf: DFlash2's window ends where the product of the probabilities falls below it (0: off)
     const float* dprob = nullptr;   ///< the drafts' probabilities, dprob[j] for draft j (the row j + 1 of the window)
+    bool halo_short_chain = false;  ///< Linux gfx1151 chat experiment, off by default
 };
 
 /// The cost-aware MTP window applies only to the MTP chain's own candidates.
@@ -81,7 +82,19 @@ inline int choose_window(const WindowRuleIn& in) {
     if (in.df2_active && in.draft_conf > 0.0 && in.dprob != nullptr) {   // DFlash2's own confidence: every draft so far holds
         T = 1;
         double chain = 1.0;
-        while (T < in.cap && (chain *= (double) in.dprob[T - 1]) >= in.draft_conf) ++T;
+        // On Halo, a fresh round costs ~37 ms vs ~4 ms per extra row. Admit a
+        // weaker initial guess, then demand increasing confidence in the prefix.
+        // This only schedules verification. The target still judges every row.
+        while (T < in.cap) {
+            double floor = in.draft_conf;
+            if (in.halo_short_chain && !in.first_window && in.draft_on) {
+                if (T == 1) floor = std::min(floor, 0.20);
+                if (T == 2) floor = std::min(floor, 0.40);
+            }
+            chain *= (double) in.dprob[T - 1];
+            if (!(chain >= floor)) break;
+            ++T;
+        }
     }
     return T;
 }

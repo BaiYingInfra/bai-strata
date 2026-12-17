@@ -44,6 +44,37 @@ int old_rule(const WindowRuleIn& in) {
 int main() {
     std::printf("window_rule_test\n");
     const float p[8] = {0.9f, 0.8f, 0.3f, 0.9f, 0.9f, 0.9f, 0.9f, 0.9f};
+    {
+        WindowRuleIn in;
+        in.draft_on = in.df2_active = true;
+        in.draft_conf = 0.5;
+        in.cap = in.start = 4;
+        float probs[] = {0.25f, 1.f, 1.f};
+        in.dprob = probs;
+        check(choose_window(in) == 1, "normal gate rejects weak first proposal");
+        in.halo_short_chain = true;
+        check(choose_window(in) == 2, "short chain admits only one weak guess");
+        probs[0] = 0.45f;
+        check(choose_window(in) == 3, "third guess still needs full confidence");
+        in.first_window = true;
+        check(choose_window(in) == 1, "first window unchanged");
+        in.first_window = false;
+        for (int cap = 1; cap <= 4; ++cap) {
+            in.cap = in.start = cap;
+            for (int i = 0; i <= 100; ++i) {
+                probs[0] = i / 100.f;
+                in.halo_short_chain = false;
+                const int original = choose_window(in);
+                in.halo_short_chain = true;
+                const int width = choose_window(in);
+                check(width >= original && width <= cap && width <= std::max(original, 3),
+                      "short chain only extends the first two proposals within the cap");
+                in.df2_active = false;
+                check(choose_window(in) == cap, "no effect on other drafters");
+                in.df2_active = true;
+            }
+        }
+    }
     {   // 1. the table
         WindowRuleIn in;
         in.use_mtp = true; in.draft_on = true; in.cap = 6; in.start = 6; in.dprob = p; in.chain_rows = 1;

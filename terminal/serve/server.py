@@ -4045,7 +4045,9 @@ def flash_halo_chat(cfg, backend, archs):
             or drafting.sha256_of(pack) != drafting.PACK_SHA256):
         raise ValueError("STRATA_FLASH_DRAFT_PACK does not match the pinned Flash-Next DFlash2 pack")
     # On this IQ3_XXS pack, rejecting low-confidence proposals early saved verifier work.
-    return {**cfg, "drafting": "dflash2", "draft_model": str(pack), "user_args": ["--draft-conf", "0.60"]}
+    # The short-chain build tests the first two rows separately before this tail threshold.
+    confidence = "0.50" if os.getenv("STRATA_DF2_SHORT_CHAIN") == "1" else "0.60"
+    return {**cfg, "drafting": "dflash2", "draft_model": str(pack), "user_args": ["--draft-conf", confidence]}
 
 
 def flash_halo_args(cfg, args, backend, archs, mode):

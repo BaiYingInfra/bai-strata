@@ -41,7 +41,8 @@ class FlashHalo(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             pack = Path(tmp) / "test.pack"
             cfg = self.cfg | dict(args=self.args.copy(), drafting="off")
-            with patch.dict(server.os.environ, STRATA_FLASH_HALO="chat", STRATA_FLASH_DRAFT_PACK=str(pack)), \
+            with patch.dict(server.os.environ, STRATA_FLASH_HALO="chat", STRATA_FLASH_DRAFT_PACK=str(pack),
+                            STRATA_DF2_SHORT_CHAIN="0"), \
                     patch.object(server.drafting, "PACK_BYTES", 4), \
                     patch.object(server.drafting, "PACK_SHA256", hashlib.sha256(b"good").hexdigest()):
                 for contents in (None, b"", b"bad!", b"truncated"):
@@ -53,6 +54,9 @@ class FlashHalo(unittest.TestCase):
                 changed = server.flash_halo_chat(cfg, "hip", ["gfx1151"])
                 self.assertEqual(changed, cfg | dict(drafting="dflash2", draft_model=str(pack.resolve()),
                                                      user_args=["--draft-conf", "0.60"]))
+                with patch.dict(server.os.environ, STRATA_DF2_SHORT_CHAIN="1"):
+                    short = server.flash_halo_chat(cfg, "hip", ["gfx1151"])
+                    self.assertEqual(short, changed | dict(user_args=["--draft-conf", "0.50"]))
                 self.assertEqual(cfg["drafting"], "off")
                 self.assertEqual(cfg["args"], self.args)
 

@@ -24898,6 +24898,11 @@ int main(int argc, char** argv) {
                         wr.use_mtp = use_mtp; wr.draft_on = draft_on; wr.df2_active = req_df2; wr.spec_cost = spec_cost; wr.first_window = first_window;
                         wr.chain_rows = chain_rows; wr.cap = S_mtp; wr.start = T; wr.spec_min_p = req_spec_min_p;
                         wr.draft_conf = o.draft_conf; wr.dprob = dprob.data();
+                        static const bool halo_short_chain = [] {
+                            const char* flag = std::getenv("STRATA_DF2_SHORT_CHAIN");
+                            return flag && flag[0] == '1' && !flag[1];
+                        }();
+                        wr.halo_short_chain = halo_short_chain;
                         T = strata::spec::choose_window(wr);
                     }
                     if (first_window) T = merge_T > 0 ? merge_T : 1;

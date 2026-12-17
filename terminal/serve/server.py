@@ -4022,6 +4022,28 @@ def nodraft_retry_args(cfg: dict, exe: str | None, extra: list[str] | None = Non
     return alt if alt != first + list(extra or []) else None
 
 
+def flash_halo_args(cfg, args, backend, archs, mode):
+    """Opt-in BaiStudio Flash-Next experiments. Keep explicit user overrides intact."""
+    if (mode not in ("edit", "long", "both") or sys.platform != "linux"
+            or backend != "hip" or archs != ["gfx1151"]
+            or cfg.get("model_name") != "qwen--qwen3.8-flash-next--gguf--ud-iq3-xxs"
+            or cfg.get("parallel", 1) != 1 or cfg.get("mtp") is not False
+            or cfg.get("user_args") or "--batch" in args or "--draft" in args):
+        return args
+    out = args.copy()
+    def replace(flag, old, new):
+        if out.count(flag) == 1:
+            i = out.index(flag) + 1
+            if i < len(out) and out[i] == old:
+                out[i] = new
+
+    if mode in ("edit", "both"):
+        replace("--suffix-draft", "0", "3")
+    if mode in ("long", "both"):
+        replace("--prefill", "2048", "8192")
+    return out
+
+
 def engine_args(cfg: dict, exe: str | None = None, *, announce: bool = True) -> list[str]:
     """The engine's arguments: the config's, and with several GPUs the layer split across them ("layer_split" in the
     config: "auto" by default, or the first layer of each later GPU's share, e.g. "18" or "16,32"; see
@@ -4063,7 +4085,7 @@ def engine_args(cfg: dict, exe: str | None = None, *, announce: bool = True) -> 
                               slots=parallel_n if isinstance(parallel_n, int) and not isinstance(parallel_n, bool) else 0,
                               engine=binary,
                               stages=len(gpu_list(cfg)) if layer_split_of(cfg) else 1)
-    args = shaped["args"]
+    args = flash_halo_args(shaped, shaped["args"], backend, archs, os.getenv("STRATA_FLASH_HALO"))
     if announce:
         drafting.remember_note(decision.note)
         if decision.note:

@@ -4022,13 +4022,35 @@ def nodraft_retry_args(cfg: dict, exe: str | None, extra: list[str] | None = Non
     return alt if alt != first + list(extra or []) else None
 
 
+def flash_halo_eligible(cfg, args, backend, archs):
+    """Only the single-slot BaiStudio launch on Linux Strix Halo."""
+    return (sys.platform == "linux" and backend == "hip" and archs == ["gfx1151"]
+            and cfg.get("model_name") == "qwen--qwen3.8-flash-next--gguf--ud-iq3-xxs"
+            and cfg.get("parallel", 1) == 1 and cfg.get("mtp") is False
+            and not cfg.get("user_args") and "--batch" not in args and "--draft" not in args)
+
+
+def flash_halo_chat(cfg, backend, archs):
+    """Use a pinned, local proposal model. Leave verification to the original target."""
+    if (os.getenv("STRATA_FLASH_HALO") != "chat"
+            or not flash_halo_eligible(cfg, cfg["args"], backend, archs)
+            or cfg.get("drafting") != "off" or drafting.custom_pack(cfg)
+            or any(flag in cfg["args"] for flag in ("--mtp", "--draft-model", "--draft-conf"))):
+        return cfg
+    raw = os.getenv("STRATA_FLASH_DRAFT_PACK")
+    if not raw:
+        raise ValueError("STRATA_FLASH_HALO=chat requires STRATA_FLASH_DRAFT_PACK")
+    pack = Path(raw).expanduser().resolve()
+    if (not pack.is_file() or pack.stat().st_size != drafting.PACK_BYTES
+            or drafting.sha256_of(pack) != drafting.PACK_SHA256):
+        raise ValueError("STRATA_FLASH_DRAFT_PACK does not match the pinned Flash-Next DFlash2 pack")
+    # On this IQ3_XXS pack, rejecting low-confidence proposals early saved verifier work.
+    return {**cfg, "drafting": "dflash2", "draft_model": str(pack), "user_args": ["--draft-conf", "0.60"]}
+
+
 def flash_halo_args(cfg, args, backend, archs, mode):
     """Opt-in BaiStudio Flash-Next experiments. Keep explicit user overrides intact."""
-    if (mode not in ("edit", "long", "both") or sys.platform != "linux"
-            or backend != "hip" or archs != ["gfx1151"]
-            or cfg.get("model_name") != "qwen--qwen3.8-flash-next--gguf--ud-iq3-xxs"
-            or cfg.get("parallel", 1) != 1 or cfg.get("mtp") is not False
-            or cfg.get("user_args") or "--batch" in args or "--draft" in args):
+    if mode not in ("edit", "long", "both") or not flash_halo_eligible(cfg, args, backend, archs):
         return args
     out = args.copy()
     def replace(flag, old, new):
@@ -4078,6 +4100,7 @@ def engine_args(cfg: dict, exe: str | None = None, *, announce: bool = True) -> 
     # else none, and says why in the engine's /metrics ("drafting_note"). The start never downloads.
     shaped = {**cfg, "args": args, **({"user_args": mine} if mine else {})}
     backend, archs = drafting.hardware_for(cfg.get("backend"))   # #5109: the config's engine family, not an idle card of another vendor
+    shaped = flash_halo_chat(shaped, backend, archs)
     parallel_n = cfg.get("parallel")
     binary = engine_binary(exe, cfg) if exe else None
     decision = drafting.apply(shaped, klass=drafting.card_class(archs) if archs else drafting_card_class(), data_dir=drafting.data_dir_of(args), backend=backend, archs=archs,

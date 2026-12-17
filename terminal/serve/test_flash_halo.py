@@ -34,3 +34,39 @@ class FlashHalo(unittest.TestCase):
             self.assertEqual(server.flash_halo_args(self.cfg, args, "hip", ["gfx1151"], "both"), args)
         with patch.object(sys, "platform", "win32"):
             self.assertEqual(server.flash_halo_args(self.cfg, self.args, "hip", ["gfx1151"], "both"), self.args)
+
+    def test_chat_pack_pinned_before_use(self):
+        import hashlib
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            pack = Path(tmp) / "test.pack"
+            cfg = self.cfg | dict(args=self.args.copy(), drafting="off")
+            with patch.dict(server.os.environ, STRATA_FLASH_HALO="chat", STRATA_FLASH_DRAFT_PACK=str(pack)), \
+                    patch.object(server.drafting, "PACK_BYTES", 4), \
+                    patch.object(server.drafting, "PACK_SHA256", hashlib.sha256(b"good").hexdigest()):
+                for contents in (None, b"", b"bad!", b"truncated"):
+                    if contents is not None:
+                        pack.write_bytes(contents)
+                    with self.assertRaises(ValueError):
+                        server.flash_halo_chat(cfg, "hip", ["gfx1151"])
+                pack.write_bytes(b"good")
+                changed = server.flash_halo_chat(cfg, "hip", ["gfx1151"])
+                self.assertEqual(changed, cfg | dict(drafting="dflash2", draft_model=str(pack.resolve()),
+                                                     user_args=["--draft-conf", "0.60"]))
+                self.assertEqual(cfg["drafting"], "off")
+                self.assertEqual(cfg["args"], self.args)
+
+    def test_chat_scope(self):
+        cfg = self.cfg | dict(args=self.args, drafting="off")
+        with patch.dict(server.os.environ, STRATA_FLASH_HALO="chat", STRATA_FLASH_DRAFT_PACK=""):
+            with self.assertRaises(ValueError):
+                server.flash_halo_chat(cfg, "hip", ["gfx1151"])
+            for override in [dict(mtp=True), dict(model_name="other"), dict(parallel=2),
+                             dict(user_args=["--spec", "2"]), dict(draft_model="saved.pack"),
+                             dict(drafting="auto"), dict(args=["--draft", "mtp"])]:
+                other = cfg | override
+                self.assertIs(server.flash_halo_chat(other, "hip", ["gfx1151"]), other)
+            for backend, archs in [("cuda", ["gfx1151"]), ("hip", []), ("hip", ["gfx1151", "gfx1151"])]:
+                self.assertIs(server.flash_halo_chat(cfg, backend, archs), cfg)
+        with patch.dict(server.os.environ, STRATA_FLASH_HALO="off"):
+            self.assertIs(server.flash_halo_chat(cfg, "hip", ["gfx1151"]), cfg)
